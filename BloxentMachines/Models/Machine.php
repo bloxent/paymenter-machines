@@ -36,7 +36,7 @@ class Machine extends Model
 
     protected $attributes = ['tries' => 0, 'held' => false];
 
-    protected $casts = ['what' => 'array', 'memo' => 'array', 'places' => 'array', 'held' => 'boolean', 'word' => 'encrypted', 'next_word' => 'encrypted', 'made_at' => 'datetime', 'ends_at' => 'datetime', 'seen_at' => 'datetime', 'job_at' => 'datetime'];
+    protected $casts = ['what' => 'array', 'memo' => 'array', 'places' => 'array', 'rules' => 'array', 'held' => 'boolean', 'word' => 'encrypted', 'next_word' => 'encrypted', 'made_at' => 'datetime', 'ends_at' => 'datetime', 'seen_at' => 'datetime', 'job_at' => 'datetime'];
 
     protected $hidden = ['word', 'next_word'];
 
@@ -94,9 +94,25 @@ class Machine extends Model
         $this->update(['memo' => ['sent' => now()->timestamp] + ($this->memo ?? [])]);
     }
 
+    /** @var ?array<string, string> */
+    private ?array $later = null;
+
     public function want(string $key, mixed $else = null): mixed
     {
+        // What the owner adds for repairs later is there for the machines sold before, too.
+        if (in_array($key, ['discstore', 'repair'], true)) {
+            $this->later ??= $this->service?->product?->settings()->whereIn('key', ['discstore', 'repair'])->pluck('value', 'key')->all() ?? [];
+
+            return ($this->later[$key] ?? null) ?: $else;
+        }
+
         return $this->what[$key] ?? $else;
+    }
+
+    /** @return array{on: bool, list: list<array{proto: string, port: ?string, from: list<string>, note: string}>} */
+    public function doors(): array
+    {
+        return ['on' => (bool) ($this->rules['on'] ?? false), 'list' => array_values($this->rules['list'] ?? [])];
     }
 
     /** The name it has where it is made. Never that of the customer: this one is unique, and it is how it is found again. */

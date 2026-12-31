@@ -27,7 +27,7 @@ class DigitalOcean extends Cloud
 
     public function can(string $what, Machine $machine): bool
     {
-        return $what === 'snapshots' && (int) $machine->want('snapshots', 0) > 0;
+        return in_array($what, ['rules', 'drop'], true) || ($what === 'snapshots' && (int) $machine->want('snapshots', 0) > 0);
     }
 
     private function remember(string $what, callable $do): array
@@ -176,8 +176,12 @@ class DigitalOcean extends Cloud
         $is = $this->there($machine);
         if (! $is) {
             $sent = $machine->memo['was']['sent'] ?? null;
+            if ($sent && $sent >= now()->timestamp - self::SILENCE) {
+                return false;
+            }
+            ($wall = $this->wall($machine)) && $this->send('delete', "/firewalls/{$wall['id']}");
 
-            return ! $sent || $sent < now()->timestamp - self::SILENCE;
+            return true;
         }
         $machine->update(['far_id' => (string) $is['id']]);
         foreach ($this->all(self::path($machine).'/snapshots', 'snapshots') as $one) {
@@ -207,6 +211,28 @@ class DigitalOcean extends Cloud
         $this->ours($machine);
 
         return $this->act($machine, ['start' => 'power_on', 'shutdown' => 'shutdown', 'restart' => 'reboot', 'stop' => 'power_off'][$what]);
+    }
+
+    private function wall(Machine $machine): ?array
+    {
+        return $machine->rules === null ? null : collect($this->all('/firewalls', 'firewalls', most: 200))->firstWhere('name', $machine->mark());
+    }
+
+    public function rules(Machine $machine): ?string
+    {
+        $this->ours($machine);
+        ['on' => $on, 'list' => $list] = $machine->doors();
+        $wall = $this->wall($machine);
+        if (! $on) {
+            $wall && $this->send('delete', "/firewalls/{$wall['id']}");
+
+            return null;
+        }
+        $all = ['addresses' => ['0.0.0.0/0', '::/0']];
+        $body = ['name' => $machine->mark(), 'droplet_ids' => [(int) $machine->far_id], 'inbound_rules' => array_map(fn (array $one): array => ['protocol' => $one['proto'], 'ports' => $one['port'] ?? '0', 'sources' => $one['from'] ? ['addresses' => $one['from']] : $all], $list), 'outbound_rules' => array_map(fn (string $one): array => ['protocol' => $one, 'ports' => '0', 'destinations' => $all], ['tcp', 'udp', 'icmp'])];
+        $wall ? $this->send('put', "/firewalls/{$wall['id']}", $body) : $this->send('post', '/firewalls', $body);
+
+        return null;
     }
 
     public function kept(Machine $machine, string $kind): array

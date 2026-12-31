@@ -10,6 +10,7 @@ use App\Models\Service;
 use Exception;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Lang;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schedule;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\HtmlString;
@@ -20,8 +21,8 @@ use Paymenter\Extensions\Servers\BloxentMachines\Models\Machine;
 
 #[ExtensionMeta(
     name: 'Machines',
-    description: 'Sell whole servers: on your own Proxmox nodes, at Hetzner Cloud or at DigitalOcean.',
-    version: '0.9.0',
+    description: 'Sell whole servers: on your own Proxmox nodes, at Hetzner Cloud, DigitalOcean or Linode.',
+    version: '0.10.0',
     author: 'Bloxent by Zrzur',
     url: 'https://github.com/bloxent/paymenter-machines',
     icon: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjggMTI4IiBmaWxsPSJub25lIj48cmVjdCB4PSIxMiIgeT0iMTIiIHdpZHRoPSIxMDQiIGhlaWdodD0iMzAiIHJ4PSIxMCIgZmlsbD0iIzhFODdFMCIvPjxyZWN0IHg9IjEyIiB5PSI0OSIgd2lkdGg9IjEwNCIgaGVpZ2h0PSIzMCIgcng9IjEwIiBmaWxsPSIjNTc1MTk5Ii8+PHJlY3QgeD0iMTIiIHk9Ijg2IiB3aWR0aD0iMTA0IiBoZWlnaHQ9IjMwIiByeD0iMTAiIGZpbGw9IiM4RTg3RTAiLz48Y2lyY2xlIGN4PSIyOCIgY3k9IjI3IiByPSI1LjUiIGZpbGw9IiNGMkFCNjIiLz48Y2lyY2xlIGN4PSIyOCIgY3k9IjY0IiByPSI1LjUiIGZpbGw9IiNGMkFCNjIiLz48Y2lyY2xlIGN4PSIyOCIgY3k9IjEwMSIgcj0iNS41IiBmaWxsPSIjRjJBQjYyIi8+PHJlY3QgeD0iNjYiIHk9IjIzLjUiIHdpZHRoPSIzNiIgaGVpZ2h0PSI3IiByeD0iMy41IiBmaWxsPSIjRUFFNkZDIi8+PHJlY3QgeD0iNjYiIHk9IjYwLjUiIHdpZHRoPSIzNiIgaGVpZ2h0PSI3IiByeD0iMy41IiBmaWxsPSIjRUFFNkZDIi8+PHJlY3QgeD0iNjYiIHk9Ijk3LjUiIHdpZHRoPSIzNiIgaGVpZ2h0PSI3IiByeD0iMy41IiBmaWxsPSIjRUFFNkZDIi8+PC9zdmc+',
@@ -42,6 +43,7 @@ class BloxentMachines extends Server
             ['name' => 'guard', 'type' => 'checkbox', 'label' => 'A machine may only use its own addresses', 'default' => true, 'required' => false, 'description' => 'Only Proxmox. It works when the firewall of the data center is on.'],
             ['name' => 'last', 'type' => 'checkbox', 'label' => 'A last copy before a machine is deleted', 'default' => true, 'required' => false, 'description' => 'Only Proxmox, for products with a storage for copies.'],
             ['name' => 'days', 'type' => 'number', 'label' => 'Days before a machine is deleted', 'default' => 7, 'min_value' => 0, 'max_value' => 60, 'required' => false, 'description' => 'When a service ends, its machine is switched off and the customer gets a letter. After these days it is deleted. Rented ones cost you until then.'],
+            ['name' => 'screens', 'type' => 'number', 'label' => 'Screens at once', 'default' => 3, 'min_value' => 1, 'max_value' => 50, 'required' => false, 'description' => 'Only Proxmox. The shop carries the picture, and each open screen keeps one process of your web server busy.'],
             ['name' => 'by', 'type' => 'placeholder', 'label' => new HtmlString('Bloxent by Zrzur. What was tried and what not stands in the <a class="text-primary-600" href="https://github.com/bloxent/paymenter-machines" target="_blank" rel="noopener">description</a>.')],
         ];
     }
@@ -67,6 +69,14 @@ class BloxentMachines extends Server
         View::addNamespace('bxmachines', __DIR__.'/resources/views');
         Lang::addNamespace('bxmachines', __DIR__.'/lang');
         Livewire::component('bxmachines.panel', Panel::class);
+        Route::middleware('web')->group(function (): void {
+            Route::get('/machines/screen.js', [Relay::class, 'script'])->name('bxmachines.script');
+            Route::middleware('auth')->group(function (): void {
+                Route::post('/machines/{service}/screen', [Relay::class, 'open'])->name('bxmachines.screen');
+                Route::get('/machines/{service}/screen/{key}', [Relay::class, 'hear'])->where('key', '[A-Za-z0-9]{40}');
+                Route::post('/machines/{service}/screen/{key}/{at}', [Relay::class, 'say'])->where(['key' => '[A-Za-z0-9]{40}', 'at' => '\d{1,9}']);
+            });
+        });
         Gate::policy(Machine::class, Policy::class);
         Gate::policy(Address::class, Policy::class);
         if (app()->runningInConsole()) {
@@ -159,12 +169,14 @@ class BloxentMachines extends Server
 
     public function getActions(Service $service, $settings = [], $properties = []): array
     {
-        return Machine::of($service) ? [['type' => 'view', 'name' => 'machine', 'label' => __('bxmachines::t.server')]] : [];
+        $machine = Machine::of($service);
+
+        return $machine ? array_map(fn (string $one): array => ['type' => 'view', 'name' => $one, 'label' => __('bxmachines::t.'.(['machine' => 'server', 'copies' => 'keeping'][$one] ?? $one))], ['machine', ...Panel::parts($machine)]) : [];
     }
 
     public function getView(Service $service, $settings, $properties, $view)
     {
-        return view('bxmachines::view', ['service' => $service]);
+        return view('bxmachines::view', ['service' => $service, 'part' => in_array($view, Panel::PARTS, true) ? $view : 'machine']);
     }
 
     private function machine(Service $service): Machine

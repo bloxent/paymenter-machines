@@ -17,6 +17,7 @@ abstract class Maker
         'proxmox' => ['Proxmox VE (your own nodes)', Makers\Proxmox::class],
         'hetzner' => ['Hetzner Cloud', Makers\Hetzner::class],
         'digitalocean' => ['DigitalOcean', Makers\DigitalOcean::class],
+        'linode' => ['Linode (Akamai Cloud)', Makers\Linode::class],
     ];
 
     /** Only for tests: a place that is pretended. */
@@ -39,7 +40,7 @@ abstract class Maker
         return trim((string) ($this->set[$key] ?? ''));
     }
 
-    /** What works here: password, snapshots, copies, chart, names. */
+    /** What works here: password, snapshots, copies, chart, names, rules, rescue, discs, screen, drop. */
     abstract public function can(string $what, Machine $machine): bool;
 
     /** Throws when nobody lets us in. */
@@ -124,6 +125,62 @@ abstract class Maker
     public function name(Machine $machine, string $address, string $name): ?string
     {
         throw new Refused('cannot');
+    }
+
+    /** How many of a kind a customer may have. */
+    public function most(Machine $machine, string $kind): int
+    {
+        return (int) $machine->want($kind, 0);
+    }
+
+    /**
+     * The doors of a machine as they stand in its row: only these are open, or nothing is closed.
+     * Always the whole list, so that doing it twice does no harm.
+     */
+    public function rules(Machine $machine): ?string
+    {
+        throw new Refused('cannot');
+    }
+
+    /** Into the small system for repairs, or out of it. Restarts the machine. @return array{0: ?string, 1: ?string} the password for it and the job */
+    public function rescue(Machine $machine, bool $on): array
+    {
+        throw new Refused('cannot');
+    }
+
+    /** @return array<string, string> discs that can be put in */
+    public function discs(Machine $machine): array
+    {
+        return [];
+    }
+
+    /** Puts a disc in, or takes it out. It counts from the next restart. */
+    public function disc(Machine $machine, ?string $id): ?string
+    {
+        throw new Refused('cannot');
+    }
+
+    /** The way to the screen, good for seconds. Straight from the browser, or with "door" through this shop. @return array{url: string, word: string, door?: array<string, mixed>} */
+    public function screen(Machine $machine): array
+    {
+        throw new Refused('cannot');
+    }
+
+    /** Waits a moment for a job that something else has to follow at once. */
+    protected function soon(Machine $machine, ?string $job, int $seconds = 12): void
+    {
+        for ($end = microtime(true) + $seconds; $job; usleep(700_000)) {
+            $is = $this->done($machine, $job);
+            if ($is === '') {
+                return;
+            }
+            if ($is !== null) {
+                throw new Refused('no', $is);
+            }
+            if (microtime(true) > $end) {
+                throw new Refused('slow', 'It takes longer than usual.');
+            }
+        }
     }
 
     /** What a pause does beyond switching off. */

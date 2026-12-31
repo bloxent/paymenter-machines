@@ -1,1 +1,1 @@
-@livewire('bxmachines.panel', ['service' => $service], key('bxmachines-'.$service->id))
+@livewire('bxmachines.panel', ['service' => $service, 'part' => $part], key("bxmachines-{$part}-{$service->id}"))

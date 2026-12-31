@@ -33,7 +33,7 @@ class Hetzner extends Cloud
     public function can(string $what, Machine $machine): bool
     {
         return match ($what) {
-            'password', 'chart', 'names' => true,
+            'password', 'chart', 'names', 'rules', 'rescue', 'discs', 'screen', 'drop' => true,
             'snapshots', 'copies' => (int) $machine->want($what, 0) > 0,
             default => false,
         };
@@ -260,6 +260,9 @@ class Hetzner extends Cloud
                 foreach ($this->all('/images', 'images', ['type' => 'snapshot', 'label_selector' => self::LABEL.'='.$machine->mark()]) as $one) {
                     $this->send('delete', "/images/{$one['id']}");
                 }
+                if ($wall = $this->wall($machine)) {
+                    $this->send('delete', "/firewalls/{$wall['id']}");
+                }
                 foreach ($machine->memo['ips'] ?? [] as $id) {
                     try {
                         $ip = $this->send('get', "/primary_ips/$id")['primary_ip'] ?? [];
@@ -285,7 +288,7 @@ class Hetzner extends Cloud
 
         return ['on' => match ($state) {
             'running' => true, 'off' => false, default => null
-        }, 'busy' => ($is['locked'] ?? false) || ! in_array($state, ['running', 'off'], true), 'cpu' => null, 'memory' => null, 'memory_all' => null, 'since' => null];
+        }, 'busy' => ($is['locked'] ?? false) || ! in_array($state, ['running', 'off'], true), 'cpu' => null, 'memory' => null, 'memory_all' => null, 'since' => null, 'rescue' => (bool) ($is['rescue_enabled'] ?? false), 'disc' => isset($is['iso']['name']) ? (string) $is['iso']['name'] : null];
     }
 
     public function power(Machine $machine, string $what): ?string
@@ -339,6 +342,69 @@ class Hetzner extends Cloud
 
         // A full core counts 100 there, so four of them 400.
         return array_filter(['cpu' => $row('cpu', $cores), 'in' => $row('network.0.bandwidth.in'), 'out' => $row('network.0.bandwidth.out')]);
+    }
+
+    private function wall(Machine $machine): ?array
+    {
+        $is = $this->send('get', '/firewalls', ['name' => $machine->mark()])['firewalls'][0] ?? null;
+
+        return $is && ($is['labels'][self::LABEL] ?? '') === $machine->mark() ? $is : null;
+    }
+
+    public function rules(Machine $machine): ?string
+    {
+        $this->ours($machine);
+        ['on' => $on, 'list' => $list] = $machine->doors();
+        $all = ['0.0.0.0/0', '::/0'];
+        // Open again means a wall with every door open. Taking it away would need two steps that can break in between.
+        $rules = $on ? array_map(fn (array $one): array => ['direction' => 'in', 'protocol' => $one['proto'], 'source_ips' => $one['from'] ?: $all] + ($one['proto'] === 'icmp' ? [] : ['port' => $one['port']]) + ($one['note'] !== '' ? ['description' => $one['note']] : []), $list)
+            : array_map(fn (string $one): array => ['direction' => 'in', 'protocol' => $one, 'source_ips' => $all] + (in_array($one, ['tcp', 'udp'], true) ? ['port' => '1-65535'] : []), ['tcp', 'udp', 'icmp', 'esp', 'gre']);
+        $wall = $this->wall($machine);
+        if (! $wall) {
+            $said = $on ? $this->send('post', '/firewalls', ['name' => $machine->mark(), 'labels' => [self::LABEL => $machine->mark()], 'rules' => $rules, 'apply_to' => [['type' => 'server', 'server' => ['id' => (int) $machine->far_id]]]]) : [];
+
+            return self::jobs(['next_actions' => $said['actions'] ?? []]);
+        }
+        $said = $this->send('post', "/firewalls/{$wall['id']}/actions/set_rules", ['rules' => $rules]);
+        $there = collect($wall['applied_to'] ?? [])->contains(fn (array $one): bool => (string) ($one['server']['id'] ?? '') === $machine->far_id);
+        $more = $there ? [] : $this->send('post', "/firewalls/{$wall['id']}/actions/apply_to_resources", ['apply_to' => [['type' => 'server', 'server' => ['id' => (int) $machine->far_id]]]]);
+
+        return self::jobs(['next_actions' => [...($said['actions'] ?? []), ...($more['actions'] ?? [])]]);
+    }
+
+    public function rescue(Machine $machine, bool $on): array
+    {
+        $is = $this->ours($machine);
+        $said = [];
+        if ($on || ($is['rescue_enabled'] ?? false)) {
+            $said = $this->act($machine, $on ? 'enable_rescue' : 'disable_rescue', $on ? ['type' => 'linux64'] : []);
+            $this->soon($machine, self::jobs($said));
+        }
+
+        // A hard one: a system that needs repairs does not listen.
+        return [$said['root_password'] ?? null, self::jobs($this->act($machine, ($is['status'] ?? '') === 'off' ? 'poweron' : 'reset'))];
+    }
+
+    public function discs(Machine $machine): array
+    {
+        $kind = $this->types()[$machine->want('type')]['architecture'] ?? 'x86';
+
+        return $this->remember("isos:$kind", fn (): array => collect($this->all('/isos', 'isos', ['architecture' => $kind]))->filter(fn (array $one): bool => ($one['type'] ?? '') === 'public' && empty($one['deprecation']) && ! empty($one['name']))->mapWithKeys(fn (array $one): array => [(string) $one['name'] => (string) ($one['description'] ?: $one['name'])])->sort()->all());
+    }
+
+    public function disc(Machine $machine, ?string $id): ?string
+    {
+        $this->ours($machine);
+
+        return self::jobs($id === null ? $this->act($machine, 'detach_iso') : $this->act($machine, 'attach_iso', ['iso' => $id]));
+    }
+
+    public function screen(Machine $machine): array
+    {
+        $this->ours($machine);
+        $said = $this->act($machine, 'request_console');
+
+        return ['url' => (string) ($said['wss_url'] ?? throw new Refused('no', 'No way to the screen came back.')), 'word' => (string) ($said['password'] ?? '')];
     }
 
     public function name(Machine $machine, string $address, string $name): ?string

@@ -85,7 +85,9 @@ class Proxmox extends Maker
             'password' => $machine->want('virtual', 'vm') === 'vm',
             'snapshots' => (int) $machine->want('snapshots', 0) > 0,
             'copies' => (int) $machine->want('copies', 0) > 0 && $machine->want('copystore') !== null,
-            'chart' => true,
+            'chart', 'rules', 'screen', 'drop' => true,
+            'discs' => $machine->want('virtual', 'vm') === 'vm' && $machine->want('discstore') !== null,
+            'rescue' => $machine->want('virtual', 'vm') === 'vm' && $machine->want('repair') !== null,
             default => false,
         };
     }
@@ -140,11 +142,13 @@ class Proxmox extends Maker
         $stores = [];
         $bridges = [];
         $copies = [];
+        $discs = [];
         foreach (array_slice(array_keys($this->nodes()), 0, 8) as $node) {
             foreach ((array) $this->send('get', "/nodes/$node/storage", ['enabled' => 1]) as $one) {
                 $holds = explode(',', (string) ($one['content'] ?? ''));
                 in_array($virtual === 'vm' ? 'images' : 'rootdir', $holds, true) && $stores[$one['storage']] = $one['storage'];
                 in_array('backup', $holds, true) && $copies[$one['storage']] = $one['storage'];
+                $virtual === 'vm' && in_array('iso', $holds, true) && $discs[$one['storage']] = $one['storage'];
             }
             foreach ((array) rescue(fn () => $this->send('get', "/nodes/$node/network", ['type' => 'any_bridge']), [], false) as $one) {
                 $bridges[$one['iface']] = $one['iface'];
@@ -165,6 +169,10 @@ class Proxmox extends Maker
             ['name' => 'nameserver', 'type' => 'text', 'label' => 'Name servers', 'required' => false, 'placeholder' => '9.9.9.9 2620:fe::fe'],
             $number('snapshots', 'Snapshots per machine', 2, 0, 50, 'The storage has to be able to do it. 0 turns them off.'),
             $number('copies', 'Copies per machine', 0, 0, 50, '0 turns them off.'),
+            ...($virtual === 'vm' ? [
+                ['name' => 'discstore', 'type' => 'select', 'label' => 'Storage with discs (ISO)', 'required' => false, 'options' => $discs, 'description' => 'What lies there can be put in by customers. Best a storage of its own, on every node. Empty: no discs.'],
+                ['name' => 'repair', 'type' => 'text', 'label' => 'Disc for repairs', 'required' => false, 'placeholder' => 'local:iso/systemrescue-11.iso', 'validation' => 'nullable|regex:#^[\w.-]+:iso/[\w.+() -]+$#', 'description' => 'A small system for repairs, as storage:iso/file. The button "Repair" puts it in and restarts the machine from it.'],
+            ] : []),
             ['name' => 'copystore', 'type' => 'select', 'label' => 'Storage for copies', 'required' => false, 'options' => $copies, 'description' => 'The last copy before a machine is deleted goes here, too.'],
         ];
     }
@@ -517,7 +525,92 @@ class Proxmox extends Maker
                 $this->send('post', self::path($machine, '/firewall/ipset/ipfilter-net0'), ['cidr' => $one]);
             }
         }
-        $this->send('put', self::path($machine, '/firewall/options'), ['enable' => 1, 'macfilter' => 1, 'ipfilter' => $own ? 1 : 0, 'dhcp' => $own ? 0 : 1, 'policy_in' => 'ACCEPT', 'policy_out' => 'ACCEPT']);
+        $this->send('put', self::path($machine, '/firewall/options'), ['enable' => 1, 'macfilter' => 1, 'ipfilter' => $own ? 1 : 0, 'dhcp' => $own ? 0 : 1, 'policy_in' => $machine->doors()['on'] ? 'DROP' : 'ACCEPT', 'policy_out' => 'ACCEPT']);
+        $machine->doors()['on'] && $this->rules($machine);
+    }
+
+    /** Addresses of 4 and of 6 may not stand in one line there, and a ping has a name for each. */
+    private static function lines(array $one): array
+    {
+        $line = ['type' => 'in', 'action' => 'ACCEPT', 'enable' => 1, 'proto' => $one['proto'], 'comment' => trim('bloxent '.$one['note'])] + ($one['port'] ? ['dport' => str_replace('-', ':', $one['port'])] : []);
+        $six = array_values(array_filter($one['from'], fn (string $ip): bool => str_contains($ip, ':')));
+        $four = array_values(array_diff($one['from'], $six));
+        $ping = $one['proto'] === 'icmp';
+        if (! $one['from']) {
+            return $ping ? [$line, ['proto' => 'ipv6-icmp'] + $line] : [$line];
+        }
+
+        return [...($four ? [$line + ['source' => implode(',', $four)]] : []), ...($six ? [($ping ? ['proto' => 'ipv6-icmp'] : []) + $line + ['source' => implode(',', $six)]] : [])];
+    }
+
+    /** The new doors first, then away with the old ones, and only then the wall is closed: nobody is locked out in between. */
+    public function rules(Machine $machine): ?string
+    {
+        $this->ours($machine);
+        ['on' => $on, 'list' => $list] = $machine->doors();
+        $path = self::path($machine, '/firewall/rules');
+        $old = array_values(array_filter((array) $this->send('get', $path), fn (array $one): bool => str_starts_with((string) ($one['comment'] ?? ''), 'bloxent')));
+        // A new one goes to the top and pushes the others down.
+        $new = $on ? array_merge(...array_map(self::lines(...), $list)) : [];
+        foreach (array_reverse($new) as $one) {
+            $this->send('post', $path, $one);
+        }
+        $by = count($new);
+        foreach (array_reverse($old) as $one) {
+            $this->send('delete', "$path/".((int) $one['pos'] + $by));
+        }
+        $this->send('put', self::path($machine, '/firewall/options'), ['enable' => 1, 'policy_in' => $on ? 'DROP' : 'ACCEPT', 'dhcp' => $machine->addresses()->exists() ? 0 : 1, 'ndp' => 1]);
+
+        return null;
+    }
+
+    /** @return ?string the drive our disc is in. Never the one with the first settings of the system. */
+    private static function drive(array $its): ?string
+    {
+        return collect($its)->filter(fn ($line, string $key): bool => preg_match('/^(ide|sata|scsi)\d+$/', $key) && str_contains((string) $line, 'media=cdrom') && ! str_contains((string) $line, 'cloudinit'))->keys()->first();
+    }
+
+    public function discs(Machine $machine): array
+    {
+        $where = $machine->want('discstore');
+
+        return collect((array) $this->send('get', "/nodes/{$machine->node}/storage/$where/content", ['content' => 'iso']))->mapWithKeys(fn (array $one): array => [(string) $one['volid'] => preg_replace('/\.(iso|img)$/i', '', basename((string) $one['volid']))])->sort()->all();
+    }
+
+    public function disc(Machine $machine, ?string $id): ?string
+    {
+        $its = $this->ours($machine);
+        $drive = self::drive($its);
+        $order = preg_match('/order=([^,]+)/', (string) ($its['boot'] ?? ''), $is) ? explode(';', $is[1]) : [];
+        if ($id === null) {
+            return $drive ? $this->send('post', self::path($machine, '/config'), [$drive => 'none,media=cdrom'] + ($order ? ['boot' => 'order='.implode(';', array_diff($order, [$drive]))] : [])) : null;
+        }
+        $drive ??= collect(['ide2', 'ide0', 'ide1', 'ide3'])->first(fn (string $one): bool => ! isset($its[$one])) ?? throw new Refused('system', 'The machine has no free drive for a disc.');
+        $order = $order ?: [collect(['scsi0', 'virtio0', 'sata0', 'ide0'])->first(fn (string $one): bool => isset($its[$one])) ?? 'scsi0'];
+
+        return $this->send('post', self::path($machine, '/config'), [$drive => "$id,media=cdrom", 'boot' => 'order='.implode(';', [$drive, ...array_diff($order, [$drive])])]);
+    }
+
+    public function rescue(Machine $machine, bool $on): array
+    {
+        $this->soon($machine, $this->disc($machine, $on ? (string) $machine->want('repair') : null));
+        // Off and on again: a changed drive only counts for a machine that starts anew.
+        $this->soon($machine, $this->off($machine), 20);
+
+        return [null, $this->send('post', self::path($machine, '/status/start'))];
+    }
+
+    /** The node only talks to who has the token, and that never leaves the shop. So the shop carries the picture. */
+    public function screen(Machine $machine): array
+    {
+        $this->ours($machine);
+        $said = (array) $this->send('post', self::path($machine, '/vncproxy'), ['websocket' => 1]);
+        $at = parse_url($this->is('url'));
+
+        return ['url' => '', 'word' => (string) $said['ticket'], 'door' => [
+            'host' => (string) $at['host'], 'port' => (int) ($at['port'] ?? 443), 'path' => '/api2/json'.self::path($machine, '/vncwebsocket').'?port='.(int) $said['port'].'&vncticket='.rawurlencode((string) $said['ticket']),
+            'heads' => ['Authorization' => "PVEAPIToken={$this->is('user')}={$this->is('secret')}"], 'ca' => $this->trust(),
+        ]];
     }
 
     private function off(Machine $machine): ?string
@@ -586,7 +679,19 @@ class Proxmox extends Maker
             $is = (array) $this->send('get', self::path($machine, '/status/current'));
         }
 
-        return ['on' => ($is['status'] ?? '') === 'running', 'busy' => isset($is['lock']), 'cpu' => isset($is['cpu']) ? round((float) $is['cpu'] * 100, 1) : null, 'memory' => isset($is['mem']) ? (int) $is['mem'] : null, 'memory_all' => isset($is['maxmem']) ? (int) $is['maxmem'] : null, 'since' => ($is['uptime'] ?? 0) ? time() - (int) $is['uptime'] : null];
+        return ['on' => ($is['status'] ?? '') === 'running', 'busy' => isset($is['lock']), 'cpu' => isset($is['cpu']) ? round((float) $is['cpu'] * 100, 1) : null, 'memory' => isset($is['mem']) ? (int) $is['mem'] : null, 'memory_all' => isset($is['maxmem']) ? (int) $is['maxmem'] : null, 'since' => ($is['uptime'] ?? 0) ? time() - (int) $is['uptime'] : null] + $this->inside($machine);
+    }
+
+    /** @return array{disc?: string, rescue?: bool} */
+    private function inside(Machine $machine): array
+    {
+        if (! $this->can('discs', $machine) && ! $this->can('rescue', $machine)) {
+            return [];
+        }
+        $its = (array) $this->send('get', self::path($machine, '/config'));
+        $in = ($drive = self::drive($its)) ? strtok((string) $its[$drive], ',') : 'none';
+
+        return ['disc' => $in === 'none' ? null : $in, 'rescue' => $in === $machine->want('repair')];
     }
 
     public function power(Machine $machine, string $what): ?string

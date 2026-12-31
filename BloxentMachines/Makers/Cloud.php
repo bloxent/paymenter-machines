@@ -20,11 +20,11 @@ abstract class Cloud extends Maker
     /** What a clear no means: a word of this extension. */
     abstract protected function means(int $status, string $code): string;
 
-    protected function send(string $method, string $path, array $data = []): array
+    protected function send(string $method, string $path, array $data = [], array $heads = []): array
     {
         $this->is('secret') !== '' || throw new Refused('setup', 'The token is missing.');
         try {
-            $answer = Http::withToken($this->is('secret'))->acceptJson()->withoutRedirecting()->connectTimeout(8)->timeout(30)->$method(config('bxmachines.base', static::BASE).$path, $data);
+            $answer = Http::withToken($this->is('secret'))->withHeaders($heads)->acceptJson()->withoutRedirecting()->connectTimeout(8)->timeout(30)->$method(config('bxmachines.base', static::BASE).$path, $data);
         } catch (ConnectionException) {
             throw new Unsure('Nobody answered.');
         }
@@ -32,7 +32,7 @@ abstract class Cloud extends Maker
             return (array) $answer->json();
         }
         $code = (string) ($answer->json('error.code') ?? $answer->json('id') ?? '');
-        $said = trim((string) ($answer->json('error.message') ?? $answer->json('message') ?? $answer->reason()));
+        $said = trim((string) ($answer->json('error.message') ?? $answer->json('message') ?? $answer->json('errors.0.reason') ?? $answer->reason()));
         if ($answer->status() >= 500) {
             throw new Unsure("It answered with {$answer->status()}. $said");
         }
@@ -75,7 +75,11 @@ abstract class Cloud extends Maker
     /** Off, politely first. True when it is off. */
     protected function rests(Machine $machine): bool
     {
-        if (! ($this->look($machine)['on'] ?? false)) {
+        $is = $this->look($machine);
+        if ($is['busy'] ?? false) {
+            return false;
+        }
+        if (! ($is['on'] ?? false)) {
             return true;
         }
         $asked = $machine->memo['asked'] ?? null;

@@ -98,6 +98,37 @@ final class Keeper
         return $out;
     }
 
+    /**
+     * One door as somebody typed it. An address may be a single one or a whole network.
+     *
+     * @return ?array{proto: string, port: ?string, from: list<string>, note: string} null when it is none
+     */
+    public static function door(string $proto, ?string $port, ?string $from, ?string $note): ?array
+    {
+        $port = trim((string) $port);
+        if ($proto === 'icmp') {
+            $port = '';
+        } elseif (! in_array($proto, ['tcp', 'udp'], true) || ! preg_match('/^(\d{1,5})(?:\s*-\s*(\d{1,5}))?$/', $port, $is) || $is[1] < 1 || ($is[2] ?? $is[1]) > 65535 || (isset($is[2]) && (int) $is[2] <= (int) $is[1])) {
+            return null;
+        } else {
+            $port = (int) $is[1].(isset($is[2]) ? '-'.(int) $is[2] : '');
+        }
+        $all = [];
+        foreach (preg_split('/[\s,;]+/', trim((string) $from), -1, PREG_SPLIT_NO_EMPTY) as $one) {
+            [$ip, $size] = explode('/', $one, 2) + [1 => null];
+            $bits = strlen((string) @inet_pton($ip)) * 8;
+            if (! $bits || count($all) === 20 || ($size !== null && (! ctype_digit($size) || $size > $bits))) {
+                return null;
+            }
+            // The clouds want a network to begin where it begins.
+            $size = $size === null ? $bits : (int) $size;
+            $mask = str_repeat("\xff", intdiv($size, 8)).($size % 8 ? chr(0xFF << (8 - $size % 8) & 0xFF) : '');
+            $all[] = inet_ntop(inet_pton($ip) & str_pad($mask, intdiv($bits, 8), "\0"))."/$size";
+        }
+
+        return ['proto' => $proto, 'port' => $port ?: null, 'from' => array_values(array_unique($all)), 'note' => trim(preg_replace('/[^\p{L}\p{N} ._-]/u', '', mb_substr((string) $note, 0, 40)))];
+    }
+
     /** Easy to type, hard to guess, and safe in every kind of file. */
     public static function word(): string
     {
@@ -295,6 +326,12 @@ final class Keeper
     public static function resize(Machine $machine, array $what): void
     {
         self::change($machine, 'size', array_diff_key($what, ['system' => 1, 'host' => 1, 'keys' => 1]));
+    }
+
+    /** A new password where the machine has to be off for it. */
+    public static function reword(Machine $machine): void
+    {
+        self::change($machine, 'word', []);
     }
 
     /** The whole machine as it was on that day. */

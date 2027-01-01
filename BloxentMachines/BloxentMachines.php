@@ -22,7 +22,7 @@ use Paymenter\Extensions\Servers\BloxentMachines\Models\Machine;
 #[ExtensionMeta(
     name: 'Machines',
     description: 'Sell whole servers: on your own Proxmox nodes, at Hetzner Cloud, DigitalOcean or Linode.',
-    version: '0.10.0',
+    version: '0.11.0',
     author: 'Bloxent by Zrzur',
     url: 'https://github.com/bloxent/paymenter-machines',
     icon: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjggMTI4IiBmaWxsPSJub25lIj48cmVjdCB4PSIxMiIgeT0iMTIiIHdpZHRoPSIxMDQiIGhlaWdodD0iMzAiIHJ4PSIxMCIgZmlsbD0iIzhFODdFMCIvPjxyZWN0IHg9IjEyIiB5PSI0OSIgd2lkdGg9IjEwNCIgaGVpZ2h0PSIzMCIgcng9IjEwIiBmaWxsPSIjNTc1MTk5Ii8+PHJlY3QgeD0iMTIiIHk9Ijg2IiB3aWR0aD0iMTA0IiBoZWlnaHQ9IjMwIiByeD0iMTAiIGZpbGw9IiM4RTg3RTAiLz48Y2lyY2xlIGN4PSIyOCIgY3k9IjI3IiByPSI1LjUiIGZpbGw9IiNGMkFCNjIiLz48Y2lyY2xlIGN4PSIyOCIgY3k9IjY0IiByPSI1LjUiIGZpbGw9IiNGMkFCNjIiLz48Y2lyY2xlIGN4PSIyOCIgY3k9IjEwMSIgcj0iNS41IiBmaWxsPSIjRjJBQjYyIi8+PHJlY3QgeD0iNjYiIHk9IjIzLjUiIHdpZHRoPSIzNiIgaGVpZ2h0PSI3IiByeD0iMy41IiBmaWxsPSIjRUFFNkZDIi8+PHJlY3QgeD0iNjYiIHk9IjYwLjUiIHdpZHRoPSIzNiIgaGVpZ2h0PSI3IiByeD0iMy41IiBmaWxsPSIjRUFFNkZDIi8+PHJlY3QgeD0iNjYiIHk9Ijk3LjUiIHdpZHRoPSIzNiIgaGVpZ2h0PSI3IiByeD0iMy41IiBmaWxsPSIjRUFFNkZDIi8+PC9zdmc+',
@@ -35,10 +35,12 @@ class BloxentMachines extends Server
     {
         return [
             ['name' => 'kind', 'type' => 'select', 'label' => 'Where the machines are made', 'options' => array_map(fn (array $one): string => $one[0], Maker::KINDS), 'required' => true, 'description' => 'Add one server here for every cluster or account.'],
-            ['name' => 'secret', 'type' => 'password', 'label' => 'Token', 'required' => true, 'encrypted' => true, 'description' => 'Proxmox: the secret of the API token. The others: an API token that may read and write. It can make and delete machines: give it to nobody.'],
-            ['name' => 'url', 'type' => 'text', 'label' => 'Address of Proxmox', 'required' => false, 'placeholder' => 'https://pve.example.com:8006', 'description' => 'Only Proxmox.'],
-            ['name' => 'user', 'type' => 'text', 'label' => 'Name of the token', 'required' => false, 'placeholder' => 'shop@pve!bloxent', 'description' => 'Only Proxmox. A user and a token of their own, with rights only on what is sold.'],
-            ['name' => 'ca', 'type' => 'textarea', 'label' => 'Certificate of the cluster', 'required' => false, 'description' => 'Only Proxmox, and only when the browser warns about its address: the content of /etc/pve/pve-root-ca.pem. Never a key.'],
+            ['name' => 'secret', 'type' => 'password', 'label' => 'Token', 'required' => true, 'encrypted' => true, 'description' => 'Proxmox: the secret of the API token. Virtualizor: the API password. OVHcloud: the application secret. Hetzner Robot: the password of the web service. The others: an API token that may read and write. It can make and delete machines: give it to nobody.'],
+            ['name' => 'url', 'type' => 'text', 'label' => 'Address', 'required' => false, 'placeholder' => 'https://pve.example.com:8006', 'description' => 'Only for your own nodes: where Proxmox, VirtFusion or Virtualizor answers. Virtualizor: with its port for admins, like https://vz.example.com:4085'],
+            ['name' => 'user', 'type' => 'text', 'label' => 'Name of the token or key', 'required' => false, 'placeholder' => 'shop@pve!bloxent', 'description' => 'Proxmox: a user and a token of their own, with rights only on what is sold. Virtualizor: the API key. OVHcloud: the application key. Hetzner Robot: the user of the web service.'],
+            ['name' => 'consumer', 'type' => 'password', 'label' => 'Consumer key', 'required' => false, 'encrypted' => true, 'description' => 'Only OVHcloud. Made together with the other two at api.ovh.com/createToken. It needs GET, POST and PUT on /vps, /vps/* and /order/*, DELETE on /vps/*, and GET on /me and /me/order*.'],
+            ['name' => 'region', 'type' => 'select', 'label' => 'Your OVHcloud account is in', 'default' => 'eu', 'required' => false, 'options' => ['eu' => 'Europe', 'ca' => 'Canada, Asia, Australia', 'us' => 'United States'], 'description' => 'Only OVHcloud.'],
+            ['name' => 'ca', 'type' => 'textarea', 'label' => 'Certificate of your nodes', 'required' => false, 'description' => 'Only for your own nodes, and only when the browser warns about their address. Proxmox: the content of /etc/pve/pve-root-ca.pem. Never a key.'],
             ['name' => 'login', 'type' => 'text', 'label' => 'First user on a machine', 'default' => 'root', 'required' => false, 'validation' => 'nullable|regex:/^[a-z][a-z0-9_-]{0,30}$/', 'description' => 'Only virtual machines on Proxmox.'],
             ['name' => 'guard', 'type' => 'checkbox', 'label' => 'A machine may only use its own addresses', 'default' => true, 'required' => false, 'description' => 'Only Proxmox. It works when the firewall of the data center is on.'],
             ['name' => 'last', 'type' => 'checkbox', 'label' => 'A last copy before a machine is deleted', 'default' => true, 'required' => false, 'description' => 'Only Proxmox, for products with a storage for copies.'],

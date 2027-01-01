@@ -9,7 +9,11 @@ Sell whole servers from your own shop. Your customers order, pay, and look after
 | Where | What it does |
 |---|---|
 | **Proxmox VE** 8 and 9, your own nodes | Virtual machines from your templates, containers, your own addresses, a wall around each machine, screen, discs, repairs |
+| **VirtFusion**, your own | Your packages and systems, copies, names for addresses, firewall, screen, discs, repairs |
+| **Virtualizor**, your own | Your plans and systems, snapshots, copies, discs, repairs, and the screen inside a private network |
 | **Hetzner Cloud** | All kinds you can order there today, daily copies, names for addresses, firewall, screen, discs, repairs |
+| **Hetzner Robot** | Whole servers of metal: ordered, installed, switched, repaired, names for addresses, cancelled for the first possible day |
+| **OVHcloud** | Their VPS by the month, one snapshot, names for addresses |
 | **DigitalOcean** | All sizes, snapshots, firewall |
 | **Linode** (Akamai) | All sizes, daily copies, names for addresses, firewall |
 
@@ -32,6 +36,7 @@ In English, Arabic, German, French, Spanish, Russian and Chinese.
 ## What it takes care of
 
 - **Never two machines for one order.** Every step is written down before it is sent. When nobody answers, it looks what happened and goes on from there.
+- **Never dearer than you allow.** At OVHcloud and Hetzner Robot an order costs a whole month. So you can set a highest price: the shop asks for the real one first, and orders nothing above it.
 - **Never somebody else's machine.** Each one carries a mark of your shop. Without that mark nothing is changed or deleted, even when a number is used again.
 - **No sudden deletion.** When a service ends, its machine is switched off and the customer gets a letter. It is deleted days later, and on Proxmox a last copy can be kept. If the customer pays in time, everything is there again.
 - **What is on the screen stays between the two.** The token of your node never reaches a browser. The shop carries the picture of a Proxmox machine itself, encrypted on both ways, without another port or program. When a service is paused, its screen closes too.
@@ -74,7 +79,7 @@ A repair system, an own disc, or everything installed again.
 
 ### All servers in one list
 
-On Proxmox, Hetzner, DigitalOcean or Linode. What will be deleted stands here days before.
+From your own nodes and from rented ones. What will be deleted stands here days before.
 
 ![The list of virtual servers](art/page.webp)
 
@@ -106,6 +111,14 @@ Add your addresses under **Machines, Addresses**. Without any, machines ask your
 For discs, choose a storage with ISO files in the product. What lies there can be put in by customers, so best use one of its own. For repairs, name one of them, like SystemRescue.
 Each open screen keeps one process of your web server busy. In the settings you say how many there may be at once.
 
+**VirtFusion.** An API token of your installation, and its address. Each customer of the shop gets a user of their own there. They never need to sign in there.
+
+**Virtualizor.** An API key with its password, and the address with the port for admins, like `https://vz.example.com:4085`. Let the key in only from the address of your shop. The screen is off at first, because Virtualizor does not encrypt that line: turn it on only when shop and nodes are in one private network.
+
+**OVHcloud.** Three keys from `api.ovh.com/createToken`: the application key, its secret and the consumer key. They need GET, POST and PUT on `/vps`, `/vps/*` and `/order/*`, DELETE on `/vps/*`, and GET on `/me` and `/me/order*`. **Each order is paid at once with the preferred way to pay of your account there, and the right of withdrawal is waived.** Without that, OVHcloud delivers later. When a service ends, the machine is switched off and ends with the month that is paid.
+
+**Hetzner Robot.** The user and the password of the web service, from the settings of Robot. Hetzner has to allow orders over it, and takes at most 20 a day. **An order cannot be taken back, and some servers cost a fee once.** When a service ends, the server is cancelled for the first possible day and waits in the repair system, so that nobody gets in.
+
 **Hetzner Cloud, DigitalOcean and Linode.** An API token that may read and write, best in a project of its own. You pay them, also for machines that are switched off and wait for their deletion. You answer there for what your customers do.
 
 The queue and the scheduler of Paymenter have to run, as for Paymenter itself.
@@ -116,9 +129,11 @@ Name an option of Paymenter `cores`, `memory` (MB), `disk` (GB), `rate` (Mbit/s)
 
 ## Tried, and not tried
 
-This version is **0.10.0 because no real machine was sold with it yet.** It was built from the official descriptions of the four makers and tried against pretended ones: 342 checks, among them silence at every single step. The screen was tried in a real browser through a real shop with 38 more checks: every key, the mouse, long texts, a lost line, and each picture compared dot by dot with the one that was sent. The node on the other side was a pretended one. It becomes 1.0.0 after real accounts. If you try it, begin with one cheap product.
+This version is **0.11.0 because no real machine was sold with it yet.** It was built from the official descriptions of the eight makers and tried against pretended ones: 528 checks, among them silence at every single step. The screen was tried in a real browser through a real shop with 38 more checks: every key, the mouse, long texts, a lost line, and each picture compared dot by dot with the one that was sent. The node on the other side was a pretended one. It becomes 1.0.0 after real accounts. If you try it, begin with one cheap product.
 
-What the makers do not offer: a new password for a container on Proxmox, and any new password at DigitalOcean. There, install the system again. DigitalOcean and Linode have no screen and no discs for other programs. Linode deletes its copies by itself. Not in it yet: own networks between machines.
+Of the description of VirtFusion, the page about names for IPv4 addresses could not be opened. That part follows the one for IPv6.
+
+What the makers do not offer: a new password for a container on Proxmox, and any new password at DigitalOcean, OVHcloud and Hetzner Robot. There, install the system again. DigitalOcean, Linode, OVHcloud and Hetzner Robot have no screen and no discs for other programs. Virtualizor has no firewall and no names for addresses here. Servers of Hetzner Robot do not grow, and some of them cannot tell whether they are on: those can only be restarted. Linode deletes its copies by itself. Not in it yet: own networks between machines.
 
 ## Tests
 

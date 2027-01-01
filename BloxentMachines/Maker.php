@@ -15,7 +15,11 @@ abstract class Maker
 {
     public const array KINDS = [
         'proxmox' => ['Proxmox VE (your own nodes)', Makers\Proxmox::class],
+        'virtfusion' => ['VirtFusion (your own nodes)', Makers\VirtFusion::class],
+        'virtualizor' => ['Virtualizor (your own nodes)', Makers\Virtualizor::class],
         'hetzner' => ['Hetzner Cloud', Makers\Hetzner::class],
+        'robot' => ['Hetzner Robot (whole servers)', Makers\Robot::class],
+        'ovh' => ['OVHcloud VPS', Makers\Ovh::class],
         'digitalocean' => ['DigitalOcean', Makers\DigitalOcean::class],
         'linode' => ['Linode (Akamai Cloud)', Makers\Linode::class],
     ];
@@ -38,6 +42,25 @@ abstract class Maker
     protected function is(string $key): string
     {
         return trim((string) ($this->set[$key] ?? ''));
+    }
+
+    /** Own nodes sign their certificates themselves. Looking away is not an option here. */
+    protected function trust(): string|bool
+    {
+        $ca = $this->is('ca');
+        if ($ca === '') {
+            return true;
+        }
+        if (! str_contains($ca, 'BEGIN CERTIFICATE') || str_contains($ca, 'PRIVATE KEY') || ! openssl_x509_read($ca)) {
+            throw new Refused('setup', 'This is not a certificate. Paste the certificate, never a key.');
+        }
+        $file = storage_path('framework/cache/bxmachines-'.hash('sha256', $ca).'.pem');
+        if (! is_file($file)) {
+            file_put_contents("$file.new", $ca."\n");
+            rename("$file.new", $file);
+        }
+
+        return $file;
     }
 
     /** What works here: password, snapshots, copies, chart, names, rules, rescue, discs, screen, drop. */

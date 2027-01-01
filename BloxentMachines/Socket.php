@@ -2,7 +2,7 @@
 
 namespace Paymenter\Extensions\Servers\BloxentMachines;
 
-/** Our side of a web socket (RFC 6455), only as much as a screen needs: bytes there and bytes back. */
+/** Our side of a web socket (RFC 6455), only as much as a screen needs: bytes there and bytes back. Without a path it is a plain line. */
 final class Socket
 {
     /** More than this in one piece is no screen. */
@@ -13,8 +13,17 @@ final class Socket
 
     private string $in = '';
 
+    private bool $plain = false;
+
     public function __construct(string $host, int $port, string $path, array $heads, string|bool $ca, int $seconds = 10)
     {
+        if ($path === '') {
+            $this->plain = true;
+            $this->line = @stream_socket_client("tcp://$host:$port", $code, $why, $seconds) ?: throw new Unsure('The way to the screen did not open: '.($why ?: 'no answer'));
+            stream_set_blocking($this->line, false);
+
+            return;
+        }
         $tls = ['verify_peer' => true, 'verify_peer_name' => true, 'peer_name' => trim($host, '[]'), 'SNI_enabled' => true] + (is_string($ca) ? ['cafile' => $ca] : []);
         $line = @stream_socket_client("tls://$host:$port", $code, $why, $seconds, STREAM_CLIENT_CONNECT, stream_context_create(['ssl' => $tls]));
         $this->line = $line ?: throw new Unsure('The way to the screen did not open: '.($why ?: (error_get_last()['message'] ?? 'no answer')));
@@ -71,6 +80,11 @@ final class Socket
 
     private function frames(): ?string
     {
+        if ($this->plain) {
+            [$out, $this->in] = [$this->in, ''];
+
+            return $out;
+        }
         $out = '';
         while (strlen($this->in) >= 2) {
             $kind = ord($this->in[0]) & 15;
@@ -103,7 +117,7 @@ final class Socket
 
     public function write(string $body): void
     {
-        $this->frame(2, $body);
+        $this->plain ? $this->send($body) : $this->frame(2, $body);
     }
 
     private function frame(int $kind, string $body): void
@@ -111,6 +125,11 @@ final class Socket
         $size = strlen($body);
         $mask = random_bytes(4);
         $all = chr(128 | $kind).($size < 126 ? chr(128 | $size) : ($size < 65536 ? chr(254).pack('n', $size) : chr(255).pack('J', $size))).$mask.($body ^ str_pad('', $size, $mask));
+        $this->send($all);
+    }
+
+    private function send(string $all): void
+    {
         // "Nothing was written" also comes when the line is only busy for a moment. The same bytes are tried again then.
         for ($end = microtime(true) + 5; $all !== '';) {
             $sent = (int) @fwrite($this->line, $all);

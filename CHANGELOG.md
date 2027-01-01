@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.0
+
+- VirtFusion and Virtualizor: sell machines from your own installation
+- OVHcloud: VPS by the month
+- Hetzner Robot: whole servers of metal
+- A highest price for makers where an order costs a whole month. The real price is asked first
+
 ## 0.10.0
 
 - The page of a server has tabs: Server, Network, Backups, Screen, Repair

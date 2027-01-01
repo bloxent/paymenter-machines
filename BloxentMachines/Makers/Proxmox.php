@@ -49,25 +49,6 @@ class Proxmox extends Maker
         };
     }
 
-    /** The certificates of a cluster are signed by the cluster itself. Looking away is not an option here. */
-    private function trust(): string|bool
-    {
-        $ca = $this->is('ca');
-        if ($ca === '') {
-            return true;
-        }
-        if (! str_contains($ca, 'BEGIN CERTIFICATE') || str_contains($ca, 'PRIVATE KEY') || ! openssl_x509_read($ca)) {
-            throw new Refused('setup', 'This is not a certificate. Paste the file /etc/pve/pve-root-ca.pem, never a key.');
-        }
-        $file = storage_path('framework/cache/bxmachines-'.hash('sha256', $ca).'.pem');
-        if (! is_file($file)) {
-            file_put_contents("$file.new", $ca."\n");
-            rename("$file.new", $file);
-        }
-
-        return $file;
-    }
-
     public function hello(): string
     {
         $version = $this->send('get', '/version')['version'] ?? '?';

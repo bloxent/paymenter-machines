@@ -136,7 +136,7 @@ class Robot extends Cloud
     /** The order whose answer was lost. Only when there is no doubt. */
     private function order(Machine $machine, array $was): ?string
     {
-        $known = Machine::where('server_id', $machine->server_id)->whereKeyNot($machine->id)->get()->flatMap(fn (Machine $one): array => [$one->memo['order'] ?? $one->memo['was']['order'] ?? null, $one->far_id])->filter()->map(strval(...))->all();
+        [$known, $waits] = $this->others($machine);
         try {
             $all = $this->send('get', '/order/server/transaction');
         } catch (Refused $e) {
@@ -144,10 +144,10 @@ class Robot extends Cloud
             $all = $e->reason === 'gone' ? [] : throw $e;
         }
         $new = collect($all)->pluck('transaction')->filter(fn (array $one): bool => strtotime((string) $one['date']) >= $was['asked_at'] - 120
-            && ($one['product']['id'] ?? null) === $machine->want('type') && ($one['status'] ?? '') !== 'cancelled' && ! in_array((string) $one['id'], $known, true) && ! in_array((string) ($one['server_number'] ?? ''), $known, true));
-        $new->count() > 1 && throw new Refused('no', 'Several orders came in at once and nobody knows which one this is: '.$new->pluck('id')->implode(', ').'. Nothing more was ordered. Look at them in Robot.');
+            && ($one['product']['id'] ?? null) === $machine->want('type') && ($one['product']['location'] ?? null) === $machine->want('place') && ($one['product']['dist'] ?? null) === $machine->want('system')
+            && ($one['status'] ?? '') !== 'cancelled' && ! in_array((string) $one['id'], $known, true) && ! in_array((string) ($one['server_number'] ?? ''), $known, true));
 
-        return $new->first()['id'] ?? null;
+        return $this->only($new->pluck('id')->map(strval(...))->values()->all(), $waits);
     }
 
     public function make(Machine $machine): bool
@@ -170,7 +170,8 @@ class Robot extends Cloud
                 $costs = array_sum(self::costs($is, $place, $four));
                 $limit = (float) $machine->want('limit', 0);
                 $limit > 0 && $costs > $limit && throw new Refused('limit', 'The first month would cost '.number_format($costs, 2, '.', '').', and that is more than the highest price of this product. Nothing was ordered.');
-                $machine->word || $machine->update(['word' => Keeper::word()]);
+                // A new one each time it is sent, so that an order nobody knew about opens to nobody.
+                $machine->update(['word' => Keeper::word()]);
                 $machine->to('order', ['asked_at' => now()->timestamp]);
                 $machine->sent();
                 try {
@@ -194,6 +195,7 @@ class Robot extends Cloud
 
                 return false;
             case 'name':
+                self::free($machine, (string) ($this->send('get', self::path($machine))['server']['server_name'] ?? ''));
                 $this->send('post', self::path($machine), ['server_name' => $machine->mark()]);
                 $this->mine($machine);
 
@@ -263,6 +265,16 @@ class Robot extends Cloud
         return in_array($is, ['', 'not supported', 'unknown'], true) ? null : $is === 'running';
     }
 
+    /** Whether it can be switched off for sure: it tells, and the button can be held. */
+    private function off(Machine $machine): bool
+    {
+        try {
+            return $this->on($machine) !== null && in_array('power_long', $this->send('get', self::path($machine, 'reset'))['reset']['type'] ?? [], true);
+        } catch (Refused $e) {
+            return $e->reason === 'cannot' ? false : throw $e;
+        }
+    }
+
     public function look(Machine $machine): ?array
     {
         try {
@@ -271,7 +283,8 @@ class Robot extends Cloud
             return $e->reason === 'gone' ? null : throw $e;
         }
 
-        return ['on' => $this->on($machine), 'busy' => ($is['status'] ?? 'ready') !== 'ready', 'cpu' => null, 'memory' => null, 'memory_all' => null, 'since' => null];
+        // A paused one without that button runs, but in the system for repairs.
+        return ['on' => $machine->held && ! $this->off($machine) ? null : $this->on($machine), 'busy' => ($is['status'] ?? 'ready') !== 'ready', 'cpu' => null, 'memory' => null, 'memory_all' => null, 'since' => null];
     }
 
     public function power(Machine $machine, string $what): ?string
@@ -295,7 +308,7 @@ class Robot extends Cloud
     public function hold(Machine $machine, bool $on): void
     {
         $this->ours($machine);
-        $this->on($machine) === null && $this->rescue($machine, $on);
+        $this->off($machine) || $this->rescue($machine, $on);
     }
 
     public function rescue(Machine $machine, bool $on): array
@@ -340,6 +353,7 @@ class Robot extends Cloud
                 return true;
             }
             if (($is['status'] ?? '') === 'ready' && ! empty($is['server_number'])) {
+                self::free($machine, (string) ($this->send('get', '/server/'.(int) $is['server_number'])['server']['server_name'] ?? ''));
                 $this->send('post', '/server/'.(int) $is['server_number'], ['server_name' => $machine->mark()]);
                 $machine->update(['far_id' => (string) $is['server_number']]);
             }
@@ -356,8 +370,16 @@ class Robot extends Cloud
                 return false;
             }
             if (empty($machine->memo['shut'])) {
-                $on = $this->on($machine);
-                $on === null ? $this->rescue($machine, true) : ($on && $this->reset($machine, ['power_long', 'power']));
+                if ($this->off($machine)) {
+                    if ($this->on($machine)) {
+                        // Looked at again before this counts as done.
+                        $this->reset($machine, ['power_long']);
+
+                        return false;
+                    }
+                } else {
+                    $this->rescue($machine, true);
+                }
                 $machine->update(['memo' => ['shut' => true] + ($machine->memo ?? [])]);
             }
         } catch (Refused $e) {

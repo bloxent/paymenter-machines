@@ -230,18 +230,16 @@ class Ovh extends Cloud
     /** The order that came out of a cart whose answer was lost. Only when there is no doubt. */
     private function order(Machine $machine, int $since): ?int
     {
-        $known = Machine::where('server_id', $machine->server_id)->whereKeyNot($machine->id)->get()->map(fn (Machine $one): int => (int) ($one->memo['order'] ?? $one->memo['was']['order'] ?? 0))->all();
+        [$known, $waits] = $this->others($machine);
         $new = [];
         foreach (array_diff((array) $this->sign('get', '/me/order', ['date.from' => now()->setTimestamp($since - 120)->toIso8601String()]), $known) as $id) {
             $names = $this->names((int) $id);
             // One that is delivered already belongs to a machine we know, or it is the one.
-            if (collect($names)->contains(fn (string $one): bool => str_starts_with($one, 'vps') || $one === '*001') && Machine::where('server_id', $machine->server_id)->whereIn('far_id', $names)->doesntExist()) {
-                $new[] = (int) $id;
+            if (collect($names)->contains(fn (string $one): bool => str_starts_with($one, 'vps') || $one === '*001') && ! array_intersect($names, $known)) {
+                $new[] = (string) $id;
             }
         }
-        count($new) > 1 && throw new Refused('no', 'Several orders came in at once and nobody knows which one this is: '.implode(', ', $new).'. Nothing more was ordered. Look at them at OVHcloud.');
-
-        return $new[0] ?? null;
+        return ($one = $this->only($new, $waits)) ? (int) $one : null;
     }
 
     /** @return list<string> */
@@ -316,6 +314,7 @@ class Ovh extends Cloud
                 return false;
             case 'name':
                 try {
+                    self::free($machine, (string) ($this->send('get', self::path($machine))['displayName'] ?? ''));
                     $this->send('put', self::path($machine), ['displayName' => $machine->mark()]);
                 } catch (Refused $e) {
                     // Ordered, but not put up yet.
@@ -433,6 +432,7 @@ class Ovh extends Cloud
             if ($name = $this->named((int) $order)) {
                 $machine->far_id = $name;
                 try {
+                    self::free($machine, (string) ($this->send('get', self::path($machine))['displayName'] ?? ''));
                     $this->send('put', self::path($machine), ['displayName' => $machine->mark()]);
                     $machine->save();
                 } catch (Refused $e) {

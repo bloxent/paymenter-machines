@@ -21,6 +21,46 @@ abstract class Cloud extends Maker
     /** What a clear no means: a word of this extension. */
     abstract protected function means(int $status, string $code): string;
 
+    /**
+     * Other machines of this kind, in whatever entry of the shop: two entries may belong to one account.
+     * While one of them has an order out that nobody knows about, an order without an owner could be that one.
+     *
+     * @return array{0: list<string>, 1: ?string} the orders and machines that have an owner, and whether somebody else is waiting: 'soon' or 'long'
+     */
+    protected function others(Machine $machine): array
+    {
+        $known = [];
+        $waits = null;
+        $same = Machine::whereKeyNot($machine->id)->with('server.settings')->get()->filter(fn (Machine $one): bool => ($one->setting('kind') ?? '') === $machine->setting('kind'));
+        foreach ($same as $one) {
+            $was = ($one->memo ?? []) + ($one->memo['was'] ?? []);
+            array_push($known, ...array_map(strval(...), array_filter([$one->far_id, $was['order'] ?? null])));
+            if (! $one->far_id && ! empty($was['asked_at']) && empty($was['order']) && ! in_array($one->state, [Machine::ENDED, Machine::GONE], true)) {
+                $waits = $waits === 'soon' || $was['asked_at'] > now()->timestamp - self::SILENCE ? 'soon' : 'long';
+            }
+        }
+
+        return [$known, $waits];
+    }
+
+    /** @param list<string> $new orders without an owner */
+    protected function only(array $new, ?string $waits): ?string
+    {
+        if (! $new) {
+            return null;
+        }
+        $waits === 'soon' && throw new Unsure('Another order is under way, and it has to be known first.');
+        $waits || count($new) > 1 ? throw new Refused('no', 'Several orders came in at once and nobody knows which one this is: '.implode(', ', $new).'. Nothing more was ordered. Look at them at the maker.') : null;
+
+        return $new[0];
+    }
+
+    /** A machine that carries the mark of another order is never taken. */
+    protected static function free(Machine $machine, string $name): void
+    {
+        preg_match('/^bx-.+-\d+$/', $name) && $name !== $machine->mark() && throw new Refused('foreign', "This machine belongs to $name.");
+    }
+
     protected function base(): string
     {
         return static::BASE;

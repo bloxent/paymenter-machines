@@ -129,7 +129,7 @@ Name an option of Paymenter `cores`, `memory` (MB), `disk` (GB), `rate` (Mbit/s)
 
 ## Tried, and not tried
 
-This version is **0.11.0 because no real machine was sold with it yet.** It was built from the official descriptions of the eight makers and tried against pretended ones: 528 checks, among them silence at every single step. The screen was tried in a real browser through a real shop with 38 more checks: every key, the mouse, long texts, a lost line, and each picture compared dot by dot with the one that was sent. The node on the other side was a pretended one. It becomes 1.0.0 after real accounts. If you try it, begin with one cheap product.
+This version is **0.11.1 because no real machine was sold with it yet.** It was built from the official descriptions of the eight makers and tried against pretended ones: 537 checks, among them silence at every single step. The screen was tried in a real browser through a real shop with 38 more checks: every key, the mouse, long texts, a lost line, and each picture compared dot by dot with the one that was sent. The node on the other side was a pretended one. It becomes 1.0.0 after real accounts. If you try it, begin with one cheap product.
 
 Of the description of VirtFusion, the page about names for IPv4 addresses could not be opened. That part follows the one for IPv6.
 

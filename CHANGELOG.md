@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.11.1
+
+- OVHcloud and Hetzner Robot: when two orders are sent at once and both answers are lost, nobody gets the machine of the other. You are asked to look
+- Hetzner Robot: a server that cannot be switched off for sure waits in the repair system while it is paused or over
+
 ## 0.11.0
 
 - VirtFusion and Virtualizor: sell machines from your own installation

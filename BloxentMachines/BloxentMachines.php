@@ -21,8 +21,8 @@ use Paymenter\Extensions\Servers\BloxentMachines\Models\Machine;
 
 #[ExtensionMeta(
     name: 'Machines',
-    description: 'Sell whole servers: on your own Proxmox nodes, at Hetzner Cloud, DigitalOcean or Linode.',
-    version: '0.11.0',
+    description: 'Sell whole servers: on your own Proxmox, VirtFusion or Virtualizor, at Hetzner, OVHcloud, DigitalOcean or Linode.',
+    version: '0.11.1',
     author: 'Bloxent by Zrzur',
     url: 'https://github.com/bloxent/paymenter-machines',
     icon: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjggMTI4IiBmaWxsPSJub25lIj48cmVjdCB4PSIxMiIgeT0iMTIiIHdpZHRoPSIxMDQiIGhlaWdodD0iMzAiIHJ4PSIxMCIgZmlsbD0iIzhFODdFMCIvPjxyZWN0IHg9IjEyIiB5PSI0OSIgd2lkdGg9IjEwNCIgaGVpZ2h0PSIzMCIgcng9IjEwIiBmaWxsPSIjNTc1MTk5Ii8+PHJlY3QgeD0iMTIiIHk9Ijg2IiB3aWR0aD0iMTA0IiBoZWlnaHQ9IjMwIiByeD0iMTAiIGZpbGw9IiM4RTg3RTAiLz48Y2lyY2xlIGN4PSIyOCIgY3k9IjI3IiByPSI1LjUiIGZpbGw9IiNGMkFCNjIiLz48Y2lyY2xlIGN4PSIyOCIgY3k9IjY0IiByPSI1LjUiIGZpbGw9IiNGMkFCNjIiLz48Y2lyY2xlIGN4PSIyOCIgY3k9IjEwMSIgcj0iNS41IiBmaWxsPSIjRjJBQjYyIi8+PHJlY3QgeD0iNjYiIHk9IjIzLjUiIHdpZHRoPSIzNiIgaGVpZ2h0PSI3IiByeD0iMy41IiBmaWxsPSIjRUFFNkZDIi8+PHJlY3QgeD0iNjYiIHk9IjYwLjUiIHdpZHRoPSIzNiIgaGVpZ2h0PSI3IiByeD0iMy41IiBmaWxsPSIjRUFFNkZDIi8+PHJlY3QgeD0iNjYiIHk9Ijk3LjUiIHdpZHRoPSIzNiIgaGVpZ2h0PSI3IiByeD0iMy41IiBmaWxsPSIjRUFFNkZDIi8+PC9zdmc+',
